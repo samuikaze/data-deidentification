@@ -1,0 +1,25 @@
+[package]
+name = "deid-core"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+aho-corasick = "1.1.5"
+argon2 = "0.6.0"
+chacha20poly1305 = "0.11.0"
+chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
+csv = "1.4.0"
+encoding_rs = "0.8.44"
+getrandom = "0.4.4"
+postcard = { version = "1.2.0", features = ["alloc"] }
+regex = "1.13.2"
+serde = { version = "1.0.230", features = ["derive"] }
+sha2 = "0.11.3"
+tempfile = "3.27.0"
+thiserror = "2.0.24"
+toml = "1.2.3"
+walkdir = "3.1.1"
+
+[dev-dependencies]
+encoding_rs = "0.8"
+proptest = "1.12.0"

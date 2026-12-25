@@ -1,0 +1,18 @@
+[package]
+name = "deid-gui"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "deid"
+path = "src/main.rs"
+
+[dependencies]
+deid-core = { version = "0.1.0", path = "../deid-core" }
+eframe = "0.38.1"
+regex = "1.13.2"
+rfd = "0.18.0"
+sys-locale = "0.3.2"
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.101.0", features = ["Win32_UI_WindowsAndMessaging"] }

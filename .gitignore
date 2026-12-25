@@ -1,0 +1,16 @@
+# 建置產物
+/target
+
+# 本工具產生的檔案，可能含原始敏感字詞
+*.deidmap
+*.deidmap.report.txt
+*.deidmap.restore.report.txt
+*.backup/
+
+# 本機設定
+/config.toml
+
+# 作業系統與編輯器
+.DS_Store
+Thumbs.db
+*.swp

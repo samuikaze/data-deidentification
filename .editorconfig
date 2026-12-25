@@ -1,0 +1,28 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.rs]
+max_line_length = 100
+
+[*.md]
+indent_size = 2
+max_line_length = 80
+
+[*.{yml,yaml,json,xml,manifest}]
+indent_size = 2
+
+# 第三方授權文字與字型保持原樣
+[crates/deid-gui/assets/*]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset
+indent_style = unset
+indent_size = unset

@@ -1,0 +1,10 @@
+# 建置用不到的內容
+target
+.git
+docs
+
+# 本工具產生的檔案，可能含敏感字詞，不得進入建置內容
+**/*.deidmap
+**/*.report.txt
+**/*.backup
+config.toml

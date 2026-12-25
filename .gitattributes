@@ -1,0 +1,5 @@
+# 一律以 LF 換行簽出與提交，與 .editorconfig 一致
+* text=auto eol=lf
+
+# 二進位檔不做換行轉換
+*.otf binary
