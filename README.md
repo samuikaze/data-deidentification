@@ -32,6 +32,14 @@ The app stores its settings in `~/Library/Application Support/deid/`. It is
 signed ad hoc, so other Macs will block it unless you sign it with a Developer ID
 and notarize it.
 
+To uninstall it from `/Applications` or `~/Applications`, quit the app and run
+the script below. Add `--purge` to delete the settings file too, which the
+command line tool also uses.
+
+```bash
+./scripts/uninstall-macos.sh
+```
+
 ## Container
 
 The image contains the command line tool only and works with Podman or Docker.
