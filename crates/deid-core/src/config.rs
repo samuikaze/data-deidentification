@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::bundle;
 use crate::i18n::Lang;
 
 /// 語言設定為此值時跟隨系統語系
@@ -62,8 +63,10 @@ pub struct Store {
 
 impl Store {
     pub fn discover() -> Self {
+        // 應用程式包內不可寫入，只使用使用者目錄
         let portable = std::env::current_exe()
             .ok()
+            .filter(|exe| bundle::resources(exe).is_none())
             .and_then(|exe| Some(exe.parent()?.join(FILE_NAME)));
         Self::new(portable, user_dir().map(|dir| dir.join(FILE_NAME)))
     }

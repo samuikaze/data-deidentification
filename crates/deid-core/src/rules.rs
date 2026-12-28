@@ -11,16 +11,19 @@ pub enum Mode {
     Literal,
     IgnoreCase,
     Regex,
+    /// 完整的 IP 位址，不比對較長位址的一部分
+    Ip,
 }
 
 impl Mode {
-    pub const ALL: [Mode; 3] = [Mode::Literal, Mode::IgnoreCase, Mode::Regex];
+    pub const ALL: [Mode; 4] = [Mode::Literal, Mode::IgnoreCase, Mode::Regex, Mode::Ip];
 
     pub fn key(self) -> &'static str {
         match self {
             Self::Literal => "literal",
             Self::IgnoreCase => "ignore-case",
             Self::Regex => "regex",
+            Self::Ip => "ip",
         }
     }
 
