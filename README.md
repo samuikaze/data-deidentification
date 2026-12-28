@@ -18,6 +18,28 @@ cargo build --release
 cargo test
 ```
 
+## macOS app
+
+Double-clicking a bare executable on macOS opens it in Terminal. Build an app
+bundle instead:
+
+```bash
+./scripts/bundle-macos.sh
+open target/release/DEID.app
+```
+
+The app stores its settings in `~/Library/Application Support/deid/`. It is
+signed ad hoc, so other Macs will block it unless you sign it with a Developer ID
+and notarize it.
+
+To uninstall it from `/Applications` or `~/Applications`, quit the app and run
+the script below. Add `--purge` to delete the settings file too, which the
+command line tool also uses.
+
+```bash
+./scripts/uninstall-macos.sh
+```
+
 ## Container
 
 The image contains the command line tool only and works with Podman or Docker.
@@ -83,7 +105,8 @@ deid-cli restore ./out --map ./job.deidmap --output ./restored
 ```
 
 The mapping table is a CSV file. `mode` can be `literal`, `ignore-case` or
-`regex`; an empty value means `literal`.
+`regex` or `ip`; an empty value means `literal`. `ip` matches a whole IPv4 or
+IPv6 address only, so `10.0.0.1` does not match inside `10.0.0.12`.
 
 ```csv
 original,replacement,mode
@@ -96,10 +119,25 @@ and the exit code is unchanged. An explicit `--log` still writes the log.
 
 Run `deid-cli <command> --help` for all options.
 
+## IP addresses
+
+In the GUI, use the IP address card to scan, then tick the addresses to replace.
+On the command line, `scan-ip` writes a rule table with one `ip` row per address.
+Delete the rows you want to keep unchanged, then convert with that table:
+
+```bash
+deid-cli scan-ip ./project --table words.csv --output rules.csv
+deid-cli convert ./project --table rules.csv --map ./job.deidmap --output ./out
+```
+
+`--table` is optional and copies your existing rules into the new table. Loopback,
+unspecified and netmask addresses are listed but not added. Suggested
+replacements come from the ranges reserved for documentation.
+
 ## Notes
 
-- Reverse map files, hit lists, job reports and backups contain sensitive data.
-  Do not deliver them together with the converted files.
+- Reverse map files, rule tables, hit lists, job reports and backups contain
+  sensitive data. Do not deliver them together with the converted files.
 - A single match cannot span multiple lines.
 
 ## Third-party assets

@@ -1,12 +1,12 @@
 //! 單行比對：收集所有規則的候選命中，再依長詞優先挑選不重疊者
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use aho_corasick::AhoCorasick;
 use regex::{Regex, RegexBuilder};
 
 use crate::rules::{Mode, Rule, check_references};
-use crate::{Error, Result};
+use crate::{Error, Result, ip};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Match {
@@ -20,12 +20,15 @@ pub struct Matcher {
     rules: Vec<Rule>,
     literals: Option<(AhoCorasick, Vec<usize>)>,
     patterns: Vec<(usize, Regex)>,
+    /// 位址與規則索引
+    addresses: HashMap<String, usize>,
 }
 
 impl Matcher {
     pub fn new(rules: &[Rule]) -> Result<Self> {
         let mut literal_rules = Vec::new();
         let mut patterns = Vec::new();
+        let mut addresses = HashMap::new();
         for (i, rule) in rules.iter().enumerate() {
             let fail = |why: &str| Error::Table(i + 2, why.to_string());
             if rule.original.is_empty() {
@@ -36,6 +39,12 @@ impl Matcher {
             }
             match rule.mode {
                 Mode::Literal => literal_rules.push(i),
+                Mode::Ip => {
+                    if rule.original.parse::<std::net::IpAddr>().is_err() {
+                        return Err(fail("reason.not_ip"));
+                    }
+                    addresses.entry(rule.original.clone()).or_insert(i);
+                }
                 Mode::IgnoreCase => {
                     let re = RegexBuilder::new(&regex::escape(&rule.original))
                         .case_insensitive(true)
@@ -65,6 +74,7 @@ impl Matcher {
             rules: rules.to_vec(),
             literals,
             patterns,
+            addresses,
         })
     }
 
@@ -84,6 +94,18 @@ impl Matcher {
                     rule,
                     replacement: self.rules[rule].replacement.clone(),
                 });
+            }
+        }
+        if !self.addresses.is_empty() {
+            for (start, end) in ip::find(line) {
+                if let Some(&rule) = self.addresses.get(&line[start..end]) {
+                    found.push(Match {
+                        start,
+                        end,
+                        rule,
+                        replacement: self.rules[rule].replacement.clone(),
+                    });
+                }
             }
         }
         for (rule, re) in &self.patterns {

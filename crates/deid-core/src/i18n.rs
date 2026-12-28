@@ -9,6 +9,7 @@ use std::sync::OnceLock;
 use serde::Deserialize;
 
 use crate::Error;
+use crate::bundle;
 use crate::job::{Conflict, Event, Stage};
 use crate::report::{Issue, Report};
 
@@ -165,9 +166,14 @@ fn fill(template: &str, values: &[(&str, &str)]) -> String {
     out
 }
 
-/// 語言檔資料夾：執行檔旁的 `lang`
+/// 語言檔資料夾：執行檔旁的 `lang`，應用程式包則在 `Resources` 內
 fn language_dir() -> Option<PathBuf> {
-    Some(std::env::current_exe().ok()?.parent()?.join("lang"))
+    let exe = std::env::current_exe().ok()?;
+    let base = match bundle::resources(&exe) {
+        Some(resources) => resources,
+        None => exe.parent()?.to_path_buf(),
+    };
+    Some(base.join("lang"))
 }
 
 pub fn catalog() -> &'static Catalog {

@@ -244,6 +244,45 @@ fn events_describe_stages_and_files_without_terms() {
     assert_eq!(issues, summary.report.items.len());
 }
 
+#[test]
+fn selected_ip_addresses_round_trip_without_touching_longer_ones() {
+    let dir = tempfile::tempdir().unwrap();
+    let (src, out, back) = (
+        dir.path().join("src"),
+        dir.path().join("out"),
+        dir.path().join("back"),
+    );
+    std::fs::create_dir(&src).unwrap();
+    let text = "a=10.0.0.1:80\r\nb=10.0.0.12\nc=110.0.0.1 v10.0.0.1 fe80::1\n";
+    std::fs::write(src.join("hosts.txt"), text).unwrap();
+    let scanned = run(|p| {
+        let scan = deid_core::job::scan(&ScanOptions::new(&src), p)?;
+        deid_core::ip::scan(&scan, p)
+    })
+    .unwrap()
+    .0;
+    let listed: Vec<&str> = scanned.iter().map(|f| f.address.as_str()).collect();
+    assert_eq!(listed, ["10.0.0.1", "10.0.0.12", "110.0.0.1", "fe80::1"]);
+
+    let rules = [
+        deid_core::ip::rule("10.0.0.1", "192.0.2.1"),
+        deid_core::ip::rule("fe80::1", "2001:db8::1"),
+    ];
+    let map = dir.path().join("m.deidmap");
+    let options = ConvertOptions::new(Output::To(out.clone()), &map);
+    run(|p| convert(&ScanOptions::new(&src), &rules, &options, p)).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(out.join("hosts.txt")).unwrap(),
+        "a=192.0.2.1:80\r\nb=10.0.0.12\nc=110.0.0.1 v10.0.0.1 2001:db8::1\n"
+    );
+    let options = restore_options(dir.path(), &out, Output::To(back.clone()), None);
+    run(|p| deid_core::restore::restore(&options, p)).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(back.join("hosts.txt")).unwrap(),
+        text
+    );
+}
+
 proptest::proptest! {
     #![proptest_config(proptest::prelude::ProptestConfig::with_cases(48))]
     #[test]

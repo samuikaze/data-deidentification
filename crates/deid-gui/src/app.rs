@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use deid_core::config::{self, Config};
 use deid_core::i18n::{Lang, catalog, write_report};
+use deid_core::ip::{self, Found};
 use deid_core::job::{
     self, Conflict, ConvertOptions, DEFAULT_EXCLUDED_DIRS, Event, Exclusions, Output, Preview,
     ScanOptions, Summary,
@@ -36,6 +37,7 @@ enum Entry {
 
 enum Done {
     Listed(Result<Vec<String>, Error>),
+    IpScanned(Result<Vec<Found>, Error>),
     Previewed(Result<Preview, Error>),
     /// 第二個值是作業報告的基準路徑
     Finished(Result<Summary, Error>, PathBuf),
@@ -45,6 +47,13 @@ enum Dialog {
     Overwrite,
     Conflicts(Vec<Conflict>),
     Restore,
+}
+
+/// 掃描到的位址與使用者的選擇
+struct IpRow {
+    found: Found,
+    replacement: String,
+    selected: bool,
 }
 
 pub struct App {
@@ -75,6 +84,8 @@ pub struct App {
     source: String,
     rules: Vec<Rule>,
     excluded_names: String,
+    ips: Vec<IpRow>,
+    ip_scanned: bool,
     files: Vec<(String, bool)>,
     filter: String,
     preview: Option<Preview>,
@@ -248,6 +259,8 @@ impl App {
             source: String::new(),
             rules: vec![Rule::default()],
             excluded_names: DEFAULT_EXCLUDED_DIRS.join(", "),
+            ips: Vec::new(),
+            ip_scanned: false,
             files: Vec::new(),
             filter: String::new(),
             preview: None,
@@ -295,6 +308,12 @@ impl App {
             .iter()
             .filter(|r| !r.original.is_empty())
             .cloned()
+            .chain(
+                self.ips
+                    .iter()
+                    .filter(|row| row.selected)
+                    .map(|row| ip::rule(&row.found.address, &row.replacement)),
+            )
             .collect()
     }
 
@@ -328,6 +347,8 @@ impl App {
 
     fn list(&mut self, ctx: &egui::Context) {
         self.files.clear();
+        self.ips.clear();
+        self.ip_scanned = false;
         self.invalidate();
         if !PathBuf::from(self.source.trim()).is_dir() {
             return;
@@ -338,6 +359,128 @@ impl App {
                 job::list_files(&options).map(|(f, _)| f.into_iter().map(|e| e.rel).collect()),
             )
         }));
+    }
+
+    fn start_ip_scan(&mut self, ctx: &egui::Context) {
+        self.message.clear();
+        if self.source.trim().is_empty() {
+            let items = self.lang.t("gui.need_source");
+            self.message
+                .push(self.lang.fmt("gui.need", &[("items", items)]));
+            return;
+        }
+        let options = self.scan_options();
+        self.reset_log(options.source.clone());
+        self.task = Some(Task::spawn(ctx, move |progress| {
+            Done::IpScanned(
+                job::scan(&options, progress)
+                    .and_then(|scan| ip::scan(&scan, progress).map(|(found, _)| found)),
+            )
+        }));
+    }
+
+    /// 重新掃描時保留使用者先前對同一位址的設定
+    fn set_addresses(&mut self, found: Vec<Found>) {
+        let suggested = ip::suggest(&found);
+        let mut previous: std::collections::HashMap<String, (String, bool)> = self
+            .ips
+            .drain(..)
+            .map(|row| (row.found.address, (row.replacement, row.selected)))
+            .collect();
+        self.ips = found
+            .into_iter()
+            .zip(suggested)
+            .map(|(found, suggested)| {
+                let (replacement, selected) = previous
+                    .remove(&found.address)
+                    .unwrap_or_else(|| (suggested, !found.is_special()));
+                IpRow {
+                    found,
+                    replacement,
+                    selected,
+                }
+            })
+            .collect();
+        self.ip_scanned = true;
+        self.invalidate();
+    }
+
+    fn ip_list(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang;
+        if theme::button(ui, ui.available_width(), lang.t("gui.ip_scan")) {
+            let ctx = ui.ctx().clone();
+            self.start_ip_scan(&ctx);
+        }
+        if self.ips.is_empty() {
+            let key = if self.ip_scanned {
+                "gui.ip_none"
+            } else {
+                "gui.ip_hint"
+            };
+            ui.weak(lang.lookup(key).unwrap_or(key));
+            return;
+        }
+        let mut set = None;
+        let mut changed = false;
+        ui.horizontal(|ui| {
+            let width = theme::share(ui, 2);
+            if theme::button(ui, width, lang.t("gui.select_all")) {
+                set = Some(true);
+            }
+            if theme::button(ui, width, lang.t("gui.select_none")) {
+                set = Some(false);
+            }
+        });
+        if let Some(on) = set {
+            self.ips.iter_mut().for_each(|row| row.selected = on);
+            changed = true;
+        }
+        list_frame(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("ips")
+                .max_height(200.0)
+                .min_scrolled_height(200.0)
+                .auto_shrink([false, true])
+                .show_rows(
+                    ui,
+                    ui.spacing().interact_size.y,
+                    self.ips.len(),
+                    |ui, range| {
+                        for row in &mut self.ips[range] {
+                            ui.horizontal(|ui| {
+                                let width = ui.available_width() * 0.4;
+                                ui.allocate_ui_with_layout(
+                                    egui::vec2(width, ui.spacing().interact_size.y),
+                                    egui::Layout::left_to_right(egui::Align::Center),
+                                    |ui| {
+                                        ui.set_min_width(width);
+                                        changed |= ui
+                                            .checkbox(&mut row.selected, &row.found.address)
+                                            .changed();
+                                    },
+                                );
+                                let hits = row.found.hits.to_string();
+                                let files = row.found.files.to_string();
+                                let args = [("hits", hits.as_str()), ("files", files.as_str())];
+                                ui.add_sized(
+                                    [COUNT_WIDTH + 20.0, 30.0],
+                                    egui::Label::new(
+                                        egui::RichText::new(lang.fmt("gui.ip_count", &args)).weak(),
+                                    )
+                                    .truncate(),
+                                );
+                                let edit = egui::TextEdit::singleline(&mut row.replacement)
+                                    .margin(egui::Margin::symmetric(8, 6))
+                                    .desired_width(ui.available_width());
+                                changed |= ui.add_enabled(row.selected, edit).changed();
+                            });
+                        }
+                    },
+                );
+        });
+        if changed {
+            self.invalidate();
+        }
     }
 
     fn start_preview(&mut self, ctx: &egui::Context) {
@@ -432,6 +575,8 @@ impl App {
         let lang = self.lang;
         match &done {
             Done::Listed(_) => {}
+            Done::IpScanned(Ok(_)) => self.log.push((logline::now(), Entry::Finished)),
+            Done::IpScanned(Err(_)) => {}
             Done::Previewed(Ok(_)) | Done::Finished(Ok(_), _) => {
                 self.log.push((logline::now(), Entry::Finished))
             }
@@ -441,6 +586,7 @@ impl App {
             Done::Listed(Ok(files)) => {
                 self.files = files.into_iter().map(|f| (f, true)).collect();
             }
+            Done::IpScanned(Ok(found)) => self.set_addresses(found),
             Done::Previewed(Ok(preview)) => {
                 self.rows = preview
                     .files
@@ -481,7 +627,10 @@ impl App {
                     self.dialog = Some(Dialog::Conflicts(conflicts));
                 }
             }
-            Done::Listed(Err(e)) | Done::Previewed(Err(e)) | Done::Finished(Err(e), _) => {
+            Done::Listed(Err(e))
+            | Done::IpScanned(Err(e))
+            | Done::Previewed(Err(e))
+            | Done::Finished(Err(e), _) => {
                 self.message.push(lang.error(&e));
                 self.log.push((logline::now(), Entry::Stopped(e)));
             }
@@ -540,6 +689,7 @@ impl App {
                                 Mode::Literal => lang.t("gui.mode.literal"),
                                 Mode::IgnoreCase => lang.t("gui.mode.ignore_case"),
                                 Mode::Regex => lang.t("gui.mode.regex"),
+                                Mode::Ip => lang.t("gui.mode.ip"),
                             };
                             egui::ComboBox::from_id_salt(("mode", i))
                                 .width(MODE_WIDTH)
@@ -763,6 +913,8 @@ impl App {
         });
 
         theme::card(ui, lang.t("gui.section.rules"), |ui| self.rules_editor(ui));
+
+        theme::card(ui, lang.t("gui.section.ip"), |ui| self.ip_list(ui));
 
         theme::card(ui, lang.t("gui.section.files"), |ui| {
             if self.files.is_empty() {
