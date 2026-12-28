@@ -10,11 +10,12 @@ use clap::error::{ContextKind, ErrorKind};
 use clap::{Arg, ArgAction, Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 use deid_core::config::{self, Config};
 use deid_core::i18n::{Lang, catalog, write_report};
+use deid_core::ip;
 use deid_core::job::{self, ConvertOptions, Event, Output, Progress, ScanOptions, Summary};
 use deid_core::logline::{self, Level};
 use deid_core::matcher::Matcher;
 use deid_core::restore::{RestoreOptions, restore};
-use deid_core::rules::{Rule, parse_csv};
+use deid_core::rules::{self, Rule, parse_csv};
 use deid_core::{Error, mapfile, plan};
 
 const EXIT_ERROR: u8 = 1;
@@ -67,6 +68,15 @@ enum Command {
         dest: Destination,
         #[arg(long)]
         password_stdin: bool,
+    },
+    ScanIp {
+        source: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long)]
+        table: Option<PathBuf>,
+        #[command(flatten)]
+        filter: Filter,
     },
     RemoveConfig {
         #[arg(long = "yes")]
@@ -443,6 +453,64 @@ fn convert(
     finish(lang, &summary, &run.map)
 }
 
+/// 寫出含 IP 規則的字詞轉換表，刪除資料列即代表不處理該位址
+fn scan_ip(
+    lang: Lang,
+    log: Option<Lang>,
+    source: &Path,
+    output: &Path,
+    table: Option<&Path>,
+    filter: &Filter,
+) -> CliResult {
+    let mut rules = match table {
+        Some(path) => load_rules(path)?,
+        None => Vec::new(),
+    };
+    job::check_plan_location(output, &[source])?;
+    if output.exists() {
+        return Err(Error::Exists(output.to_path_buf()).into());
+    }
+    let options = scan_options(source, filter);
+    let (found, report) = with_progress(log, |p| {
+        let scan = job::scan(&options, p)?;
+        ip::scan(&scan, p)
+    })?;
+    for (address, replacement) in found.iter().zip(ip::suggest(&found)) {
+        let listed = rules.iter().any(|r| r.original == address.address);
+        if !address.is_special() && !listed {
+            rules.push(ip::rule(&address.address, &replacement));
+        }
+    }
+    std::fs::write(output, rules::to_csv(&rules))
+        .map_err(|e| Error::Io(output.to_path_buf(), e))?;
+    if !quiet() {
+        for f in &found {
+            let key = if f.is_special() {
+                "cli.ip_special"
+            } else {
+                "cli.ip_row"
+            };
+            let (hits, files) = (f.hits.to_string(), f.files.to_string());
+            let args = [
+                ("address", f.address.as_str()),
+                ("hits", hits.as_str()),
+                ("files", files.as_str()),
+            ];
+            println!("{}", lang.fmt(key, &args));
+        }
+        print!("{}", lang.report(&report));
+        let path = output.display().to_string();
+        let count = found.len().to_string();
+        let args = [("count", count.as_str()), ("path", path.as_str())];
+        println!("{}", lang.fmt("cli.ip_written", &args));
+    }
+    Ok(if report.has_failures() {
+        EXIT_PARTIAL
+    } else {
+        0
+    })
+}
+
 fn remove_config(lang: Lang, store: &mut config::Store, confirm: bool) -> CliResult {
     let files = store.files();
     if files.is_empty() {
@@ -520,6 +588,12 @@ fn execute(lang: Lang, log: Option<Lang>, command: Command) -> CliResult {
                 EXIT_CONFLICT
             })
         }
+        Command::ScanIp {
+            source,
+            output,
+            table,
+            filter,
+        } => scan_ip(lang, log, &source, &output, table.as_deref(), &filter),
         Command::Convert { source, run } => convert(lang, log, &source, run, None),
         Command::Apply { plan, source, run } => convert(lang, log, &source, run, Some(&plan)),
         Command::Restore {
