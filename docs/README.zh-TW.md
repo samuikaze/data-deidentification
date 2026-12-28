@@ -29,6 +29,13 @@ open target/release/DEID.app
 應用程式的設定存在 `~/Library/Application Support/deid/`。目前只做臨時簽章，
 其他 Mac 會阻擋開啟，要發給他人需用開發者憑證簽章並公證。
 
+要移除安裝在 `/Applications` 或 `~/Applications` 的程式，請先結束程式再執行下列
+腳本。加上 `--purge` 會一併刪除設定檔，命令列工具也使用同一份設定。
+
+```bash
+./scripts/uninstall-macos.sh
+```
+
 ## 容器
 
 映像只含命令列工具，Podman 與 Docker 皆可使用。將資料夾掛載到 `/work`，指令
